@@ -1,0 +1,63 @@
+# workflow_a.yaml — GPT control config
+#
+# This is the control side of an A/B test. Run this in parallel with
+# workflow_b.yaml (Llama test side) on the same real inputs for at least
+# 2 weeks. Score both with evaluation/rubric.md.
+#
+# Replace ENV vars with your actual keys before running.
+
+workflow_id: example-email-summarization
+side: control
+description: "GPT-4o as production control for email summarization workflow"
+
+provider:
+  vendor: openai
+  model: gpt-4o
+  # gpt-4o-mini is the realistic cost-competitive choice for high-frequency
+  # extraction. Use gpt-4o only when quality demands it.
+  # model: gpt-4o-mini
+  endpoint: https://api.openai.com/v1
+  api_key_env: OPENAI_API_KEY
+
+inference:
+  temperature: 0.3       # low temp for extraction/structuring; raise for creative
+  max_tokens: 1500
+  top_p: 1.0
+  frequency_penalty: 0.0
+  presence_penalty: 0.0
+
+# Same prompt and same input format on BOTH sides. If you change the prompt
+# for one side, your A/B test result is invalid.
+prompt:
+  system: |
+    You are a structured-output assistant. Take the input email and output a
+    JSON object with these exact fields:
+    - sender: string
+    - intent: one of [question, complaint, request, fyi, other]
+    - action_items: array of strings (empty array if none)
+    - urgency: one of [low, medium, high]
+    - summary: string, max 200 chars
+
+    Output ONLY valid JSON. No prose, no markdown fences.
+
+  user_template: |
+    Email:
+    ---
+    {input_email}
+    ---
+
+output:
+  format: json
+  schema_validation: true
+  retry_on_invalid: 1   # retry once on malformed JSON
+
+routing:
+  # Production traffic split. Run side-by-side, NOT round-robin.
+  # Both sides get the same input.
+  mode: shadow
+  log_outputs: true
+
+cost_tracking:
+  # GPT-4o pricing as of 2026-Q1 — verify current.
+  cost_per_input_1k_tokens: 0.0025
+  cost_per_output_1k_tokens: 0.010

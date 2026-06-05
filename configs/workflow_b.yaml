@@ -1,0 +1,66 @@
+# workflow_b.yaml — Llama test config
+#
+# Test side of the A/B test. Self-hosted Llama 3.3 70B at 4-bit
+# quantization on a Hetzner GEX44 (L40S 44 GB VRAM).
+#
+# Same prompt and same input format as workflow_a.yaml — only the
+# inference engine differs.
+
+workflow_id: example-email-summarization
+side: test
+description: "Self-hosted Llama 3.3 70B Q4 as test challenger"
+
+provider:
+  vendor: ollama
+  model: llama3.3:70b-instruct-q4_K_M
+  endpoint: http://localhost:11434
+  # No API key for local Ollama. If you front Ollama with auth (e.g., behind
+  # Caddy with bearer token), set api_key_env here.
+
+inference:
+  temperature: 0.3       # match control-side temp exactly
+  max_tokens: 1500
+  top_p: 1.0
+  # Llama-specific knobs (optional)
+  num_ctx: 8192          # extend up to 128k if your workflow needs it,
+                          # but quality at Q4 degrades faster than GPT past
+                          # ~30k tokens. Test with your own data.
+  num_gpu: 999           # use all available GPU layers
+
+prompt:
+  # IMPORTANT: identical to workflow_a.yaml. Do not tune the prompt for one
+  # side without re-running the test for both sides.
+  system: |
+    You are a structured-output assistant. Take the input email and output a
+    JSON object with these exact fields:
+    - sender: string
+    - intent: one of [question, complaint, request, fyi, other]
+    - action_items: array of strings (empty array if none)
+    - urgency: one of [low, medium, high]
+    - summary: string, max 200 chars
+
+    Output ONLY valid JSON. No prose, no markdown fences.
+
+  user_template: |
+    Email:
+    ---
+    {input_email}
+    ---
+
+output:
+  format: json
+  schema_validation: true
+  retry_on_invalid: 2   # Llama sometimes needs an extra retry on strict JSON
+
+routing:
+  mode: shadow
+  log_outputs: true
+
+cost_tracking:
+  # Self-hosted = $0 per-call. Amortize infra cost separately:
+  #   GEX44 ~€14/mo when activated only during inference windows
+  #   (60 hours/month at €0.24/hr)
+  # See: https://mirrorops.io for the GPU lifecycle setup.
+  cost_per_input_1k_tokens: 0.0
+  cost_per_output_1k_tokens: 0.0
+  infrastructure_cost_per_month_eur: 14.40
